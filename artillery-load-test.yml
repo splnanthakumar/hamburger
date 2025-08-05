@@ -1,0 +1,107 @@
+config:
+  target: 'http://localhost:8080'
+  phases:
+    # Ramp up phase
+    - duration: 60
+      arrivalRate: 5
+      name: "Warm up"
+    # Normal load phase
+    - duration: 300
+      arrivalRate: 20
+      name: "Normal load"
+    # Peak load phase
+    - duration: 120
+      arrivalRate: 50
+      name: "Peak load"
+    # Cool down phase
+    - duration: 60
+      arrivalRate: 10
+      name: "Cool down"
+
+  # Global settings
+  timeout: 30
+  pool: 50
+  
+  # Custom variables
+  variables:
+    userIds:
+      - 1
+      - 2
+      - 3
+      - 4
+      - 5
+
+scenarios:
+  - name: "Health Check"
+    weight: 10
+    requests:
+      - get:
+          url: "/actuator/health"
+          expect:
+            - statusCode: 200
+
+  - name: "API Performance Test"
+    weight: 70
+    requests:
+      - get:
+          url: "/api/users"
+          expect:
+            - statusCode: 200
+            - contentType: json
+      - think: 1
+      - get:
+          url: "/api/users/{{ $randomInt(1, 100) }}"
+          expect:
+            - statusCode: [200, 404]
+      - think: 2
+      - post:
+          url: "/api/users"
+          json:
+            name: "Test User {{ $randomString() }}"
+            email: "test{{ $randomInt(1, 1000) }}@example.com"
+          expect:
+            - statusCode: [200, 201]
+
+  - name: "Metrics Endpoint"
+    weight: 20
+    requests:
+      - get:
+          url: "/actuator/metrics"
+          expect:
+            - statusCode: 200
+      - get:
+          url: "/actuator/prometheus"
+          expect:
+            - statusCode: 200
+
+  - name: "Database Heavy Operations"
+    weight: 30
+    requests:
+      - get:
+          url: "/api/reports/heavy"
+          expect:
+            - statusCode: 200
+      - think: 3
+      - post:
+          url: "/api/batch-process"
+          json:
+            items: ["item1", "item2", "item3"]
+          expect:
+            - statusCode: [200, 202]
+
+# Custom functions for more realistic testing
+functions:
+  randomUser: |
+    function randomUser(context, events, done) {
+      const users = ['john', 'jane', 'bob', 'alice', 'charlie'];
+      context.vars.randomUser = users[Math.floor(Math.random() * users.length)];
+      return done();
+    }
+
+# Plugins for enhanced reporting
+plugins:
+  expect: {}
+  metrics-by-endpoint: {}
+  publish-metrics:
+    - type: datadog
+      prefix: 'artillery.springboot'
